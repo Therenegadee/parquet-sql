@@ -1,0 +1,21 @@
+{
+    "version": "0.2.0",
+    "args": [
+        
+    ],
+    "configurations": [
+        {
+            "name": "Launch Go App with Args",
+            "type": "go",
+            "request": "launch",
+            "mode": "auto",
+            "program": "${workspaceFolder}",
+            "args": [
+                "SELECT * FROM /Users/d.melkin/Downloads/Untitled (1).parquet WHERE (Age IS NULL AND City IS NULL) OR (Age IS NOT NULL AND City IS NOT NULL)",
+            ],
+            "env": {
+               
+            }
+        }
+    ]
+}
