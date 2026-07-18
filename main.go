@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"os"
 	"strings"
@@ -11,16 +12,37 @@ import (
 )
 
 func main() {
-	if len(os.Args) < 2 {
-		fmt.Println("Usage: parquet-sql <query>")
-		fmt.Println("Example: parquet-sql \"SELECT * FROM /path/to/file.parquet WHERE id > 100 LIMIT 10\"")
-		fmt.Println()
-		fmt.Println("Supported clauses: SELECT, FROM, WHERE, ORDER BY, GROUP BY, LIMIT, OFFSET")
-		fmt.Println("Operators: =, !=, <, >, <=, >=, LIKE, IN")
-		os.Exit(1)
+	helpFlag := flag.Bool("help", false, "Show help message")
+	helpShortFlag := flag.Bool("h", false, "Show help message (shorthand)")
+	versionFlag := flag.Bool("version", false, "Show version information")
+	versionShortFlag := flag.Bool("v", false, "Show version information (shorthand)")
+	queryFlag := flag.String("query", "", "SQL query to execute")
+	queryShortFlag := flag.String("q", "", "SQL query to execute (shorthand)")
+
+	flag.Usage = printHelp
+	flag.Parse()
+
+	if *helpFlag || *helpShortFlag {
+		printHelp()
+		os.Exit(0)
 	}
 
-	queryStr := strings.Join(os.Args[1:], " ")
+	if *versionFlag || *versionShortFlag {
+		printVersion()
+		os.Exit(0)
+	}
+
+	queryStr := *queryFlag
+	if queryStr == "" {
+		queryStr = *queryShortFlag
+	}
+
+	if queryStr == "" {
+		fmt.Println("Error: No query provided")
+		fmt.Println()
+		printHelp()
+		os.Exit(1)
+	}
 
 	dataSource, err := createDataSource(queryStr)
 	if err != nil {
@@ -121,4 +143,69 @@ func parseS3URL(url string) (bucket, prefix string) {
 	}
 
 	return bucket, prefix
+}
+
+func printHelp() {
+	fmt.Println(`parquet-sql - Execute SQL queries on Parquet files
+
+USAGE:
+  parquet-sql [OPTIONS]
+
+OPTIONS:
+  -h, --help                 Show this help message
+  -v, --version              Show version information
+  -q, --query <query>        SQL query to execute
+
+EXAMPLES:
+  # Query with --query flag
+  parquet-sql --query "SELECT * FROM /data/users.parquet WHERE age > 25"
+
+  # Query with shorthand flags
+  parquet-sql -q "SELECT name, age FROM /data/users.parquet"
+
+  # S3 query
+  parquet-sql -q "SELECT * FROM s3://my-bucket/data/users.parquet LIMIT 5"
+
+QUERY SYNTAX:
+  SELECT <columns> FROM <path> [WHERE <condition>] [ORDER BY <column>] [LIMIT <count>]
+
+SUPPORTED CLAUSES:
+  - SELECT        Specify which columns to retrieve
+  - FROM          Specify the parquet file(s) to query
+  - WHERE         Filter rows based on conditions
+  - ORDER BY      Sort the result set
+  - LIMIT         Limit the number of rows returned
+  - OFFSET        Skip a number of rows
+
+SUPPORTED OPERATORS:
+  - Comparison:   =, !=, <, >, <=, >=
+  - String:       LIKE (pattern matching)
+  - Set:          IN (check if value in list)
+
+ENVIRONMENT VARIABLES (for S3):
+  S3_ENDPOINT          S3 endpoint URL (required for S3)
+  S3_REGION            AWS region (optional)
+  S3_ACCESS_KEY_ID     AWS access key ID (required)
+  S3_SECRET_ACCESS_KEY AWS secret access key (required)
+
+OUTPUT FORMAT:
+  Results are output as JSON objects, one per line:
+    {"column1": "value1", "column2": 123}
+    {"column1": "value2", "column2": 456}
+
+EXIT CODES:
+  0 - Success
+  1 - Error (invalid query, missing file, etc.)
+
+For more information, visit: https://github.com/Therenegadee/parquet-sql`)
+}
+
+func printVersion() {
+	version := "dev"
+
+	if v, ok := os.LookupEnv("VERSION"); ok && v != "" {
+		version = v
+	}
+
+	fmt.Printf("parquet-sql version %s\n", version)
 }

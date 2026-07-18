@@ -4,38 +4,70 @@ A CLI tool for executing SQL-like queries on Parquet files with support for loca
 
 ## Features
 
-- **SQL-like syntax**: SELECT, FROM, WHERE, ORDER BY, GROUP BY, LIMIT, OFFSET
+- **SQL-like syntax**: SELECT, FROM, WHERE, ORDER BY, LIMIT, OFFSET
 - **Filter operators**: `=`, `!=`, `<`, `>`, `<=`, `>=`, `LIKE`, `IN`, `IS NULL`, `IS NOT NULL`
 - **Data sources**:
   - Local files and directories
-  - S3-compatible storage (Yandex Object Storage, S3, MinIO)
+  - S3-compatible storage (Yandex Object Storage, AWS S3, MinIO)
 - **Schema validation**: Automatic compatibility checking between files
 - **Efficient reading**: Predicate pushdown via row group statistics
 
 ## Installation
 
+### From source
+
 ```bash
+git clone https://github.com/Therenegadee/parquet-sql.git
+cd parquet-sql
 go build -o parquet-sql .
 ```
 
+### Using Go
+
+```bash
+go install github.com/Therenegadee/parquet-sql@latest
+```
+
+### Pre-built binaries
+
+Download the latest binary for your platform from the [Releases](https://github.com/Therenegadee/parquet-sql/releases) page.
+
 ## Usage
+
+### Command line options
+
+```bash
+parquet-sql [OPTIONS]
+```
+
+| Option | Description |
+|--------|-------------|
+| `-h`, `--help` | Show help message |
+| `-v`, `--version` | Show version information |
+| `-q`, `--query <query>` | SQL query to execute |
 
 ### Basic query
 
 ```bash
-./parquet-sql "SELECT * FROM /path/to/file.parquet LIMIT 10"
+parquet-sql --query "SELECT * FROM /path/to/file.parquet LIMIT 10"
+```
+
+### Query with shorthand flags
+
+```bash
+parquet-sql -q "SELECT id, name FROM data.parquet WHERE status = 'active' AND id > 100"
 ```
 
 ### Filtering
 
 ```bash
-./parquet-sql "SELECT id, name FROM data.parquet WHERE status = 'active' AND id > 100"
+parquet-sql --query "SELECT id, name FROM data.parquet WHERE status = 'active' AND id > 100"
 ```
 
 ### Sorting and limits
 
 ```bash
-./parquet-sql "SELECT * FROM data.parquet ORDER BY created_at DESC LIMIT 50 OFFSET 10"
+parquet-sql -q "SELECT * FROM data.parquet ORDER BY created_at DESC LIMIT 50 OFFSET 10"
 ```
 
 ### Working with a directory of files
@@ -43,7 +75,7 @@ go build -o parquet-sql .
 All `.parquet` files in the directory will be processed as a single dataset:
 
 ```bash
-./parquet-sql "SELECT COUNT(*) FROM /path/to/parquet/dir/ WHERE date >= '2024-01-01'"
+parquet-sql -q "SELECT COUNT(*) FROM /path/to/parquet/dir/ WHERE date >= '2024-01-01'"
 ```
 
 ### S3-compatible storage
@@ -56,7 +88,16 @@ export S3_REGION=ru-central1
 export S3_ACCESS_KEY_ID=your-access-key
 export S3_SECRET_ACCESS_KEY=your-secret-key
 
-./parquet-sql "SELECT * FROM s3://my-bucket/path/to/data.parquet LIMIT 10"
+parquet-sql -q "SELECT * FROM s3://my-bucket/path/to/data.parquet LIMIT 10"
+```
+
+### Output format
+
+Results are output as JSON objects, one per line:
+
+```json
+{"column1": "value1", "column2": 123}
+{"column1": "value2", "column2": 456}
 ```
 
 ## Supported data types
@@ -155,6 +196,15 @@ SELECT * FROM users.parquet WHERE email IS NOT NULL
 └─────────────────────────────────┘
 ```
 
+## Environment Variables
+
+| Variable | Description | Required for S3 |
+|----------|-------------|-----------------|
+| `S3_ENDPOINT` | S3 endpoint URL | ✓ |
+| `S3_REGION` | AWS region | ✗ |
+| `S3_ACCESS_KEY_ID` | AWS access key ID | ✓ |
+| `S3_SECRET_ACCESS_KEY` | AWS secret access key | ✓ |
+
 ## Limitations
 
 - GROUP BY is not yet implemented
@@ -168,6 +218,15 @@ Column names in queries are case-sensitive and must match the schema exactly as 
 
 ```bash
 # If the schema has lowercase column names:
-./parquet-sql "SELECT * FROM data.parquet WHERE age > 25"    # Correct
-./parquet-sql "SELECT * FROM data.parquet WHERE Age > 25"    # Wrong (column not found)
+parquet-sql -q "SELECT * FROM data.parquet WHERE age > 25"    # Correct
+parquet-sql -q "SELECT * FROM data.parquet WHERE Age > 25"    # Wrong (column not found)
 ```
+
+## Exit Codes
+
+| Code | Description |
+|------|-------------|
+| 0 | Success |
+| 1 | Error (invalid query, missing file, etc.) |
+
+**For more information, visit:** [https://github.com/Therenegadee/parquet-sql](https://github.com/Therenegadee/parquet-sql)
