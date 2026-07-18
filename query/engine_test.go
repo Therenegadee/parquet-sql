@@ -330,10 +330,10 @@ func TestEngine_Execute_IsNull(t *testing.T) {
 	city2 := "London"
 
 	records := []TR6{
-		{ID: 1, Name: "Alice", Age: &age1, City: &city1},  // оба не NULL
-		{ID: 2, Name: "Bob", Age: nil, City: nil},         // оба NULL
-		{ID: 3, Name: "Charlie", Age: &age2, City: nil},   // Age не NULL, City NULL
-		{ID: 4, Name: "Diana", Age: nil, City: &city2},    // Age NULL, City не NULL
+		{ID: 1, Name: "Alice", Age: &age1, City: &city1}, // оба не NULL
+		{ID: 2, Name: "Bob", Age: nil, City: nil},        // оба NULL
+		{ID: 3, Name: "Charlie", Age: &age2, City: nil},  // Age не NULL, City NULL
+		{ID: 4, Name: "Diana", Age: nil, City: &city2},   // Age NULL, City не NULL
 	}
 
 	writeParquet(t, path, records)

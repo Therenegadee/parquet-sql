@@ -11,6 +11,8 @@
             "mode": "auto",
             "program": "${workspaceFolder}",
             "args": [
+                // "--version",
+                "--query",
                 "SELECT * FROM /Users/d.melkin/Downloads/Untitled (1).parquet WHERE (Age IS NULL AND City IS NULL) OR (Age IS NOT NULL AND City IS NOT NULL)",
             ],
             "env": {
