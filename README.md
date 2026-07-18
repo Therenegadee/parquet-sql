@@ -1,6 +1,6 @@
 # parquet-sql
 
-A tool for executing SQL-like queries on Parquet files with support for local file systems and S3-compatible storage.
+A CLI tool for executing SQL-like queries on Parquet files with support for local file systems and S3-compatible storage.
 
 ## Features
 
