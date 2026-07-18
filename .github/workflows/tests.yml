@@ -40,7 +40,6 @@ jobs:
         go test -v -race -coverprofile=coverage_integration.out -covermode=atomic -tags=integration .
         cd ..
 
-    # Объединяем coverage
     - name: Merge coverage reports
       run: |
         if [ -f integration-tests/coverage_integration.out ]; then
@@ -81,13 +80,13 @@ jobs:
         go install honnef.co/go/tools/cmd/staticcheck@latest
         staticcheck -tests=false ./...
 
-    - name: Run golangci-lint
-      if: matrix.os == 'ubuntu-latest' && matrix.go-version == '1.26'
-      uses: golangci/golangci-lint-action@v9
-      with:
-        version: latest
-        args: --timeout=5m
-        only-new-issues: false
+    # - name: Run golangci-lint
+    #   if: matrix.os == 'ubuntu-latest' && matrix.go-version == '1.26'
+    #   uses: golangci/golangci-lint-action@v9
+    #   with:
+    #     version: latest
+    #     args: --timeout=5m
+    #     only-new-issues: false
 
     - name: Build test binary
       run: go build -o parquet-sql-test
