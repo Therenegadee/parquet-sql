@@ -1,0 +1,109 @@
+project_name: parquet-sql
+
+before:
+  hooks:
+    - go mod tidy
+    - go generate ./...
+
+builds:
+  - id: parquet-sql
+    main: .
+    binary: parquet-sql
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - windows
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    goarm:
+      - 7
+    ignore:
+      - goos: windows
+        goarch: arm64
+    ldflags:
+      - -s -w
+      - -X main.version={{.Version}}
+      - -X main.commit={{.Commit}}
+      - -X main.date={{.Date}}
+      - -X main.builtBy=goreleaser
+
+archives:
+  - id: parquet-sql
+    builds:
+      - parquet-sql
+    name_template: >-
+      {{ .ProjectName }}_
+      {{- .Version }}_
+      {{- .Os }}_
+      {{- .Arch }}
+    format: tar.gz
+    format_overrides:
+      - goos: windows
+        format: zip
+    files:
+      - README.md
+
+checksum:
+  name_template: 'checksums.txt'
+  algorithm: sha256
+
+snapshot:
+  name_template: "{{ incpatch .Version }}-SNAPSHOT-{{ .ShortCommit }}"
+
+changelog:
+  use: github
+  sort: asc
+  filters:
+    exclude:
+      - '^docs:'
+      - '^test:'
+      - '^ci:'
+      - '^chore:'
+      - 'merge conflict'
+      - Merge pull request
+      - Merge remote-tracking branch
+      - Merge branch
+  groups:
+    - title: Features
+      regexp: '^.*?feat(\([[:word:]]+\))??!?:.+$'
+      order: 0
+    - title: Bug Fixes
+      regexp: '^.*?fix(\([[:word:]]+\))??!?:.+$'
+      order: 1
+    - title: Documentation
+      regexp: '^.*?docs(\([[:word:]]+\))??!?:.+$'
+      order: 2
+    - title: Other work
+      order: 999
+
+brews:
+  - name: parquet-sql
+    homepage: "https://github.com/Therenegadee/parquet-sql"
+    description: "CLI tool for querying Parquet files with SQL"
+    dependencies:
+      - name: go
+        type: optional
+    install: |
+      bin.install "parquet-sql"
+      generate_completions_from_executable(bin/"parquet-sql", "completion")
+    test: |
+      system "#{bin}/parquet-sql --version"
+    repository:
+      owner: Therenegadee
+      name: homebrew-tap
+    commit_author:
+      name: Therenegadee
+      email: therenegadee@users.noreply.github.com
+
+release:
+  github:
+    owner: Therenegadee
+    name: parquet-sql
+  draft: false
+  prerelease: auto
+  name_template: "{{.ProjectName}} v{{.Version}}"
+  extra_files:
+    - glob: ./README.md
