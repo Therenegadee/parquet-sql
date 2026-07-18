@@ -11,6 +11,10 @@ import (
 	"ru.tbank.parquet/query"
 )
 
+var (
+	version = "dev"
+)
+
 func main() {
 	helpFlag := flag.Bool("help", false, "Show help message")
 	helpShortFlag := flag.Bool("h", false, "Show help message (shorthand)")
@@ -201,11 +205,5 @@ For more information, visit: https://github.com/Therenegadee/parquet-sql`)
 }
 
 func printVersion() {
-	version := "dev"
-
-	if v, ok := os.LookupEnv("VERSION"); ok && v != "" {
-		version = v
-	}
-
 	fmt.Printf("parquet-sql version %s\n", version)
 }
