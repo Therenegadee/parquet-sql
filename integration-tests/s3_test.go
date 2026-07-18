@@ -99,7 +99,7 @@ func setupTestSuite() error {
 func teardownTestSuite() {
 	if testMinioContainer != nil {
 		ctx := context.Background()
-		
+
 		// Cleanup all objects and bucket
 		listOut, err := testS3Client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{
 			Bucket: aws.String(testBucketName),
@@ -117,7 +117,7 @@ func teardownTestSuite() {
 			}
 			testS3Client.DeleteBucket(ctx, &s3.DeleteBucketInput{Bucket: aws.String(testBucketName)})
 		}
-		
+
 		testMinioContainer.Terminate(ctx)
 	}
 }

@@ -242,31 +242,31 @@ func TestParseQuery_AndOr(t *testing.T) {
 
 func TestParseQuery_OrderBy(t *testing.T) {
 	tests := []struct {
-		name       string
-		query      string
-		wantCount  int
-		wantFirst  string
+		name          string
+		query         string
+		wantCount     int
+		wantFirst     string
 		wantFirstDesc bool
 	}{
 		{
-			name:      "order by asc",
-			query:     "SELECT * FROM t.parquet ORDER BY created_at ASC",
-			wantCount: 1,
-			wantFirst: "created_at",
+			name:          "order by asc",
+			query:         "SELECT * FROM t.parquet ORDER BY created_at ASC",
+			wantCount:     1,
+			wantFirst:     "created_at",
 			wantFirstDesc: false,
 		},
 		{
-			name:      "order by desc",
-			query:     "SELECT * FROM t.parquet ORDER BY created_at DESC",
-			wantCount: 1,
-			wantFirst: "created_at",
+			name:          "order by desc",
+			query:         "SELECT * FROM t.parquet ORDER BY created_at DESC",
+			wantCount:     1,
+			wantFirst:     "created_at",
 			wantFirstDesc: true,
 		},
 		{
-			name:      "order by multiple",
-			query:     "SELECT * FROM t.parquet ORDER BY date DESC, id ASC",
-			wantCount: 2,
-			wantFirst: "date",
+			name:          "order by multiple",
+			query:         "SELECT * FROM t.parquet ORDER BY date DESC, id ASC",
+			wantCount:     2,
+			wantFirst:     "date",
 			wantFirstDesc: true,
 		},
 	}

@@ -44,9 +44,9 @@ func TestSchemaRegistry_ValidateStrict(t *testing.T) {
 	}
 
 	type Record2 struct {
-		ID     int64  `parquet:"id"`
-		Name   string `parquet:"name"`
-		Email  string `parquet:"email"`
+		ID    int64  `parquet:"id"`
+		Name  string `parquet:"name"`
+		Email string `parquet:"email"`
 	}
 
 	schema1 := parquet.SchemaOf(Record1{})
