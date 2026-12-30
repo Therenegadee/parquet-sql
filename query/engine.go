@@ -59,8 +59,11 @@ func (e *Engine) Execute(ctx context.Context, queryStr string) ([]map[string]int
 
 	var allRows []map[string]interface{}
 
+	// For aggregate queries we cannot stop reading early: COUNT depends on
+	// every row. For plain queries LIMIT+OFFSET lets us stop once enough rows
+	// are collected.
 	target := int64(-1)
-	if query.Limit >= 0 {
+	if len(query.Aggregates) == 0 && query.Limit >= 0 {
 		target = query.Limit + query.Offset
 	}
 
@@ -74,6 +77,12 @@ func (e *Engine) Execute(ctx context.Context, queryStr string) ([]map[string]int
 		if done || (target >= 0 && int64(len(allRows)) >= target) {
 			break
 		}
+	}
+
+	// Aggregate path: apply GROUP BY + COUNT to the full row set, then
+	// ORDER BY / LIMIT / OFFSET on the resulting groups.
+	if len(query.Aggregates) > 0 {
+		return e.applyAggregates(allRows, query)
 	}
 
 	// OFFSET
@@ -104,6 +113,149 @@ func (e *Engine) Execute(ctx context.Context, queryStr string) ([]map[string]int
 	}
 
 	return allRows, nil
+}
+
+// applyAggregates computes aggregate functions (COUNT) over allRows.
+// When GROUP BY is present the result has one row per group; otherwise a
+// single aggregate row is returned. ORDER BY, LIMIT and OFFSET then apply to
+// the aggregate rows (mirroring SQL semantics).
+func (e *Engine) applyAggregates(rows []map[string]interface{}, query *Query) ([]map[string]interface{}, error) {
+	var result []map[string]interface{}
+
+	if len(query.GroupBy) == 0 {
+		result = []map[string]interface{}{aggregateRow(rows, query.Aggregates, nil)}
+	} else {
+		result = groupRows(rows, query.GroupBy, query.Aggregates)
+	}
+
+	if len(query.OrderBy) > 0 {
+		sortRows(result, query.OrderBy)
+	}
+
+	if query.Offset > 0 {
+		if int64(len(result)) <= query.Offset {
+			return []map[string]interface{}{}, nil
+		}
+		result = result[query.Offset:]
+	}
+
+	if query.Limit >= 0 && int64(len(result)) > query.Limit {
+		result = result[:query.Limit]
+	}
+
+	return result, nil
+}
+
+// groupRows groups rows by the given columns and computes aggregates per group.
+// Output rows carry the group column values plus the aggregate values.
+func groupRows(rows []map[string]interface{}, groupBy []string, aggs []AggregateSpec) []map[string]interface{} {
+	groups := make(map[string][]map[string]interface{})
+	var order []string
+
+	for _, row := range rows {
+		key := groupKey(row, groupBy)
+		if _, ok := groups[key]; !ok {
+			order = append(order, key)
+		}
+		groups[key] = append(groups[key], row)
+	}
+
+	result := make([]map[string]interface{}, 0, len(order))
+	for _, key := range order {
+		groupRows := groups[key]
+		// Reconstruct the group column values from the first row of the group.
+		var groupVals map[string]interface{}
+		if len(groupBy) == 1 {
+			groupVals = map[string]interface{}{groupBy[0]: groupRows[0][groupBy[0]]}
+		} else {
+			groupVals = make(map[string]interface{}, len(groupBy))
+			for _, col := range groupBy {
+				groupVals[col] = groupRows[0][col]
+			}
+		}
+		result = append(result, aggregateRow(groupRows, aggs, groupVals))
+	}
+
+	return result
+}
+
+// groupKey builds a string key identifying a group from its column values.
+func groupKey(row map[string]interface{}, groupBy []string) string {
+	var sb strings.Builder
+	for i, col := range groupBy {
+		if i > 0 {
+			sb.WriteByte('\x00')
+		}
+		sb.WriteString(fmt.Sprintf("%v", row[col]))
+	}
+	return sb.String()
+}
+
+// aggregateRow computes all aggregate functions over rows and merges them with
+// an optional set of group column values.
+func aggregateRow(rows []map[string]interface{}, aggs []AggregateSpec, groupVals map[string]interface{}) map[string]interface{} {
+	out := make(map[string]interface{}, len(aggs)+len(groupVals))
+	for k, v := range groupVals {
+		out[k] = v
+	}
+	for _, agg := range aggs {
+		out[aggregateOutputName(agg)] = computeCount(rows, agg)
+	}
+	return out
+}
+
+// aggregateOutputName returns the key under which an aggregate is reported.
+// An explicit AS alias wins; otherwise the canonical COUNT(...) form is used.
+func aggregateOutputName(agg AggregateSpec) string {
+	if agg.Alias != "" {
+		return agg.Alias
+	}
+	s := "COUNT("
+	if agg.Distinct {
+		s += "DISTINCT "
+	}
+	s += agg.Column + ")"
+	return s
+}
+
+// computeCount implements COUNT semantics: COUNT(*) counts all rows;
+// COUNT(column) and COUNT(DISTINCT column) count non-NULL (distinct) values.
+func computeCount(rows []map[string]interface{}, agg AggregateSpec) int64 {
+	if agg.Column == "*" {
+		return int64(len(rows))
+	}
+
+	seen := make(map[string]struct{})
+	var n int64
+	for _, row := range rows {
+		v, ok := row[agg.Column]
+		if !ok || isNilValue(v) {
+			continue
+		}
+		if agg.Distinct {
+			key := fmt.Sprintf("%T:%v", v, v)
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			seen[key] = struct{}{}
+		}
+		n++
+	}
+	return n
+}
+
+// isNilValue reports whether a decoded parquet value is NULL.
+func isNilValue(v interface{}) bool {
+	if v == nil {
+		return true
+	}
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Ptr, reflect.Interface, reflect.Map, reflect.Slice, reflect.Chan, reflect.Func:
+		return rv.IsNil()
+	default:
+		return false
+	}
 }
 
 // readFile reads a file and applies filtration. It stops early once

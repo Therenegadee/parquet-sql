@@ -4,7 +4,8 @@ A CLI tool for executing SQL-like queries on Parquet files with support for loca
 
 ## Features
 
-- **SQL-like syntax**: SELECT, FROM, WHERE, ORDER BY, LIMIT, OFFSET
+- **SQL-like syntax**: SELECT, FROM, WHERE, GROUP BY, ORDER BY, LIMIT, OFFSET
+- **Aggregations**: `COUNT(*)`, `COUNT(column)`, `COUNT(DISTINCT column)` with `AS` aliases
 - **Filter operators**: `=`, `!=`, `<`, `>`, `<=`, `>=`, `LIKE`, `IN`, `IS NULL`, `IS NOT NULL`
 - **Data sources**:
   - Local files and directories
@@ -13,6 +14,13 @@ A CLI tool for executing SQL-like queries on Parquet files with support for loca
 - **Efficient reading**: Predicate pushdown via row group statistics
 
 ## Installation
+
+### Homebrew (macOS / Linux)
+
+```bash
+brew tap Therenegadee/tap
+brew install Therenegadee/tap/parquet-sql
+```
 
 ### From source
 
@@ -170,6 +178,50 @@ SELECT * FROM users.parquet WHERE deleted_at IS NULL
 SELECT * FROM users.parquet WHERE email IS NOT NULL
 ```
 
+### Aggregations (COUNT)
+
+Count all rows:
+
+```sql
+SELECT COUNT(*) FROM users.parquet
+```
+
+Count non-NULL values in a column:
+
+```sql
+SELECT COUNT(email) FROM users.parquet
+```
+
+Count distinct non-NULL values:
+
+```sql
+SELECT COUNT(DISTINCT city) FROM users.parquet
+```
+
+Count with an alias:
+
+```sql
+SELECT COUNT(*) AS total FROM users.parquet
+```
+
+Count with a WHERE filter:
+
+```sql
+SELECT COUNT(*) FROM orders.parquet WHERE status = 'completed'
+```
+
+Count grouped by a column:
+
+```sql
+SELECT city, COUNT(*) AS users_per_city FROM users.parquet GROUP BY city ORDER BY users_per_city DESC
+```
+
+Multiple aggregates in one query:
+
+```sql
+SELECT COUNT(*), COUNT(email), COUNT(DISTINCT city) FROM users.parquet
+```
+
 ## Architecture
 
 ```
@@ -207,10 +259,10 @@ SELECT * FROM users.parquet WHERE email IS NOT NULL
 
 ## Limitations
 
-- GROUP BY is not yet implemented
-- Aggregate functions (COUNT, SUM, AVG, MIN, MAX) require additional work
+- Aggregates beyond COUNT (SUM, AVG, MIN, MAX) are not implemented yet
 - JOIN between files is not supported
 - Subqueries are not supported
+- HAVING clause is not supported
 
 ## Column name case sensitivity
 
