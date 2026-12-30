@@ -1,0 +1,38 @@
+project_name: parquet-sql
+
+builds:
+  - id: parquet-sql
+    main: ./main.go
+    binary: parquet-sql
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - darwin
+      - linux
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -X main.version={{.Version}}
+
+archives:
+  - formats: [tar.gz]
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+
+brews:
+  - name: parquet-sql
+    repository:
+      owner: Therenegadee
+      name: homebrew-tap
+    url: https://github.com/Therenegadee/parquet-sql
+    homepage: https://github.com/Therenegadee/parquet-sql
+    description: "Execute SQL queries on Parquet files"
+    install: |
+      bin.install "parquet-sql"
+    test: |
+      assert_match "version", shell_output("#{bin}/parquet-sql --version")
