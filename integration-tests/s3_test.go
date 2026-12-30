@@ -43,7 +43,7 @@ func setupTestSuite() error {
 	ctx := context.Background()
 
 	// Start MinIO container
-	container, err := minio.Run(ctx, "minio/minio:latest")
+	container, err := minio.Run(ctx, "elestio/minio:latest")
 	if err != nil {
 		return fmt.Errorf("failed to start minio container: %w", err)
 	}

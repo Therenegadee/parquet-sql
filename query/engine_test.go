@@ -401,3 +401,40 @@ func TestEngine_Execute_IsNull(t *testing.T) {
 		assert.Len(t, results, 0) // противоречивое условие
 	})
 }
+
+// TestCheckSimpleConditionStats проверяет chunk-level predicate pushdown:
+// операторы >= и <= должны использовать правильные границы (max/min).
+func TestCheckSimpleConditionStats(t *testing.T) {
+	e := &Engine{}
+	// chunk колонки: min=10, max=20
+	stats := map[string]columnStats{
+		"col": {min: int64(10), max: int64(20), has: true, nulls: 0, values: 100},
+	}
+
+	right := func(s string) *Operand { return parseValue(s) }
+	left := &Operand{Column: "col"}
+
+	tests := []struct {
+		op       string
+		val      string
+		wantRead bool
+	}{
+		{">", "15", true},   // max=20 > 15
+		{">", "25", false},  // max=20 > 25? нет
+		{">=", "20", true},  // max=20 >= 20
+		{">=", "25", false}, // max=20 >= 25? нет
+		{"<", "5", false},   // min=10 < 5? нет
+		{"<", "15", true},   // min=10 < 15
+		{"<=", "10", true},  // min=10 <= 10
+		{"<=", "5", false},  // min=10 <= 5? нет
+		{"=", "15", true},   // 10 <= 15 <= 20
+		{"=", "5", false},   // 10 <= 5? нет
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.op+"_"+tt.val, func(t *testing.T) {
+			got := e.checkSimpleCondition(left, tt.op, right(tt.val), stats)
+			assert.Equal(t, tt.wantRead, got, "%s %s", tt.op, tt.val)
+		})
+	}
+}

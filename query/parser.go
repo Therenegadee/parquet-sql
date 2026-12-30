@@ -227,8 +227,8 @@ func splitByKeyword(s, keyword string) []string {
 				parenDepth--
 			}
 
-			// Check keyword
-			if parenDepth == 0 && strings.HasPrefix(s[i:], keyword) {
+			// Check keyword (case-insensitive)
+			if parenDepth == 0 && i+len(keyword) <= len(s) && strings.EqualFold(s[i:i+len(keyword)], keyword) {
 				parts = append(parts, s[:i])
 				s = s[i+len(keyword):]
 				i = -1
