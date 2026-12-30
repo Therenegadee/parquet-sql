@@ -21,6 +21,7 @@ type FileMeta struct {
 	Path   string
 	Schema *parquet.Schema
 	Rows   int64
+	Size   int64
 }
 
 // DataSource is an interface for Parquet file source
@@ -99,6 +100,7 @@ func (fs *FileSystemSource) getFileMeta(path string) (FileMeta, error) {
 		Path:   path,
 		Schema: pqFile.Schema(),
 		Rows:   pqFile.NumRows(),
+		Size:   stat.Size(),
 	}, nil
 }
 
@@ -225,6 +227,7 @@ func (s3s *S3Source) getFileMeta(ctx context.Context, key string) (FileMeta, err
 		Path:   key,
 		Schema: pqFile.Schema(),
 		Rows:   pqFile.NumRows(),
+		Size:   int64(len(data)),
 	}, nil
 }
 

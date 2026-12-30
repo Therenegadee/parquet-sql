@@ -3,13 +3,17 @@ package query
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
 	"io"
+	"math"
+	"os"
 	"reflect"
 	"sort"
 	"strings"
 
 	"github.com/parquet-go/parquet-go"
+	"github.com/parquet-go/parquet-go/format"
 )
 
 // Engine executes SQL-like queries on Parquet files
@@ -55,14 +59,19 @@ func (e *Engine) Execute(ctx context.Context, queryStr string) ([]map[string]int
 
 	var allRows []map[string]interface{}
 
+	target := int64(-1)
+	if query.Limit >= 0 {
+		target = query.Limit + query.Offset
+	}
+
 	for _, file := range files {
-		rows, err := e.readFile(ctx, file, query, rowType, fieldNames)
+		rows, done, err := e.readFile(ctx, file, query, rowType, fieldNames, target)
 		if err != nil {
 			return nil, fmt.Errorf("failed to read file %q: %w", file.Path, err)
 		}
 		allRows = append(allRows, rows...)
 
-		if query.Limit >= 0 && int64(len(allRows)) >= query.Limit+query.Offset {
+		if done || (target >= 0 && int64(len(allRows)) >= target) {
 			break
 		}
 	}
@@ -97,41 +106,58 @@ func (e *Engine) Execute(ctx context.Context, queryStr string) ([]map[string]int
 	return allRows, nil
 }
 
-// readFile reads a file and applies filtration
+// readFile reads a file and applies filtration. It stops early once
+// target rows are collected (target < 0 means no limit) and returns done=true.
 func (e *Engine) readFile(
 	ctx context.Context,
 	file FileMeta,
 	query *Query,
 	rowType reflect.Type,
 	fieldNames []string,
-) ([]map[string]interface{}, error) {
+	target int64,
+) ([]map[string]interface{}, bool, error) {
 
 	// Open file
 	rc, err := e.dataSource.Open(ctx, file.Path)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer rc.Close()
 
-	// TODO: optimize mmap
-	data, err := io.ReadAll(rc)
-	if err != nil {
-		return nil, err
+	var pqFile *parquet.File
+	if ra, ok := rc.(io.ReaderAt); ok && file.Size > 0 {
+		// Local files implement ReaderAt — read only the needed row groups,
+		// so predicate pushdown actually saves I/O.
+		pqFile, err = parquet.OpenFile(ra, file.Size)
+	} else {
+		// Fallback (e.g. S3 body): read the whole file into memory.
+		var data []byte
+		data, err = io.ReadAll(rc)
+		if err == nil {
+			pqFile, err = parquet.OpenFile(bytes.NewReader(data), int64(len(data)))
+		}
 	}
-
-	pqFile, err := parquet.OpenFile(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	var rows []map[string]interface{}
 
+	rowGroups := pqFile.RowGroups()
+	md := pqFile.Metadata()
+	total := int64(0)
+	matched := 0
+	skipped := 0
+
 	// Read by row groups for predicate pushdown
-	for _, rowGroup := range pqFile.RowGroups() {
+	for idx, rowGroup := range rowGroups {
 		// Check whether we can skip row group (predicate pushdown)
-		if query.Where != nil && !e.shouldReadRowGroup(rowGroup, query.Where, fieldNames) {
+		if query.Where != nil && idx < len(md.RowGroups) &&
+			!e.shouldReadRowGroup(md.RowGroups[idx], query.Where, fieldNames) {
+			skipped++
 			continue
 		}
+		matched++
 
 		rowReader := rowGroup.Rows()
 		buffer := make([]parquet.Row, 1024)
@@ -147,15 +173,17 @@ func (e *Engine) readFile(
 					}
 
 					rows = append(rows, rowMap)
+					total++
 				}
 			}
 
 			if err != nil {
 				rowReader.Close()
 				if err.Error() == "EOF" {
-					return rows, nil
+					// End of this row group — continue to the next one
+					break
 				}
-				return nil, err
+				return nil, false, err
 			}
 
 			if n < len(buffer) {
@@ -163,41 +191,64 @@ func (e *Engine) readFile(
 				break
 			}
 		}
+
+		fmt.Fprintf(os.Stderr, "parquet-sql: %s rowGroup %d/%d selected=%d\n",
+			file.Path, idx+1, len(rowGroups), total)
+
+		if target >= 0 && total >= target {
+			return rows, true, nil
+		}
 	}
 
-	return rows, nil
+	fmt.Fprintf(os.Stderr, "parquet-sql: %s rowGroups=%d matched=%d skipped=%d selectedRows=%d done\n",
+		file.Path, len(rowGroups), matched, skipped, total)
+	return rows, false, nil
 }
 
-// shouldReadRowGroup checks whether row group should be read
-func (e *Engine) shouldReadRowGroup(rowGroup parquet.RowGroup, where *WhereClause, fieldNames []string) bool {
+// columnStats holds decoded chunk-level min/max statistics for one column.
+type columnStats struct {
+	min, max interface{}
+	has      bool
+	nulls    int64
+	values   int64
+}
+
+// shouldReadRowGroup checks whether a row group can be skipped using
+// chunk-level statistics from the file footer (falls back to reading if
+// statistics are unavailable). ColumnIndex may be absent in files written by
+// some tools (e.g. Spark), so we use ColumnMetaData.Statistics instead.
+func (e *Engine) shouldReadRowGroup(rowGroup format.RowGroup, where *WhereClause, fieldNames []string) bool {
 	if where == nil {
 		return true
 	}
 
-	columns := rowGroup.ColumnChunks()
-
-	colIndexMap := make(map[string]parquet.ColumnIndex)
-	for i, name := range fieldNames {
-		if i >= len(columns) {
+	stats := make(map[string]columnStats, len(rowGroup.Columns))
+	for _, chunk := range rowGroup.Columns {
+		name := columnNameFromPath(chunk.MetaData.PathInSchema)
+		if name == "" {
 			continue
 		}
-
-		colIdx, err := columns[i].ColumnIndex()
-		if err != nil {
-			continue
+		s := chunk.MetaData.Statistics
+		min, max := decodeStatsBounds(chunk.MetaData.Type, &s)
+		stats[name] = columnStats{
+			min:    min,
+			max:    max,
+			has:    min != nil && max != nil,
+			nulls:  s.NullCount,
+			values: chunk.MetaData.NumValues,
 		}
-		colIndexMap[name] = colIdx
 	}
 
-	if len(colIndexMap) == 0 {
-		// if no stats, we will read file
+	if len(stats) == 0 {
+		// no stats — read the file
 		return true
 	}
 
-	return e.checkConditionAgainstStats(where, colIndexMap)
+	res := e.checkConditionAgainstStats(where, stats)
+	return res
 }
 
-func (e *Engine) checkConditionAgainstStats(where *WhereClause, colIndexMap map[string]parquet.ColumnIndex) bool {
+func (e *Engine) checkConditionAgainstStats(where *WhereClause, stats map[string]columnStats) bool {
 	if where == nil {
 		return true // No condition — read
 	}
@@ -205,7 +256,7 @@ func (e *Engine) checkConditionAgainstStats(where *WhereClause, colIndexMap map[
 	// OR
 	if len(where.Or) > 0 {
 		for _, orClause := range where.Or {
-			if e.checkConditionAgainstStats(orClause, colIndexMap) {
+			if e.checkConditionAgainstStats(orClause, stats) {
 				return true
 			}
 		}
@@ -215,17 +266,18 @@ func (e *Engine) checkConditionAgainstStats(where *WhereClause, colIndexMap map[
 	// AND
 	if len(where.And) > 0 {
 		for _, andClause := range where.And {
-			if !e.checkConditionAgainstStats(andClause, colIndexMap) {
+			if !e.checkConditionAgainstStats(andClause, stats) {
 				return false
 			}
 		}
 		return true
 	}
 
-	return e.checkSimpleCondition(where.Left, where.Operator, where.Right, colIndexMap)
+	res := e.checkSimpleCondition(where.Left, where.Operator, where.Right, stats)
+	return res
 }
 
-func (e *Engine) checkSimpleCondition(left *Operand, operator string, right *Operand, colIndexMap map[string]parquet.ColumnIndex) bool {
+func (e *Engine) checkSimpleCondition(left *Operand, operator string, right *Operand, stats map[string]columnStats) bool {
 	if left == nil {
 		return true
 	}
@@ -237,59 +289,46 @@ func (e *Engine) checkSimpleCondition(left *Operand, operator string, right *Ope
 		}
 	}
 
-	colIdx, exists := colIndexMap[left.Column]
-	if !exists {
-		// if no stats, we will read file
+	s, exists := stats[left.Column]
+	if !exists || !s.has {
+		// no stats — read the file
 		return true
 	}
 
-	for i := 0; i < colIdx.NumPages(); i++ {
-		if e.pageMayMatch(colIdx, i, operator, right) {
-			return true
-		}
-	}
-
-	return false
-}
-
-func (e *Engine) pageMayMatch(colIdx parquet.ColumnIndex, pageIndex int, operator string, right *Operand) bool {
 	value := right.Value
 
-	// IS NULL / IS NOT NULL
+	// IS NULL: chunk contains a row only if it has at least one null
 	if operator == "IS NULL" {
-		return colIdx.NullCount(pageIndex) > 0
+		return s.nulls > 0
 	}
+	// IS NOT NULL: chunk contains a row only if it has at least one non-null
 	if operator == "IS NOT NULL" {
-		// Page may contain non-NULL values if it's not fully NULL
-		return !colIdx.NullPage(pageIndex)
+		return s.values > s.nulls
 	}
 
 	if value.Type == ValueTypeNull {
-		return colIdx.NullCount(pageIndex) > 0
+		return s.nulls > 0
 	}
-
-	minVal := e.decodeValue(colIdx.MinValue(pageIndex))
-	maxVal := e.decodeValue(colIdx.MaxValue(pageIndex))
 
 	switch operator {
 	case "=":
-		return e.isValueInRange(value, minVal, maxVal)
+		return e.isValueInRange(value, s.min, s.max)
 	case "!=":
-		if minVal == maxVal && e.compareValues(minVal, value, "=") {
+		if reflect.DeepEqual(s.min, s.max) && e.compareValues(s.min, value, "=") {
 			return false
 		}
 		return true
 	case "<":
-		return e.compareValues(minVal, value, "<")
+		return e.compareValues(s.min, value, "<")
 	case ">":
-		return e.compareValues(maxVal, value, ">")
+		return e.compareValues(s.max, value, ">")
 	case ">=":
-		return e.compareValues(minVal, value, ">=")
+		return e.compareValues(s.max, value, ">=")
 	case "<=":
-		return e.compareValues(maxVal, value, "<=")
+		return e.compareValues(s.min, value, "<=")
 	case "IN":
 		for _, v := range right.Values {
-			if e.isValueInRange(v, minVal, maxVal) {
+			if e.isValueInRange(v, s.min, s.max) {
 				return true
 			}
 		}
@@ -300,6 +339,51 @@ func (e *Engine) pageMayMatch(colIdx parquet.ColumnIndex, pageIndex int, operato
 	}
 
 	return true
+}
+
+// columnNameFromPath returns the leaf column name from the path in schema.
+func columnNameFromPath(path []string) string {
+	if len(path) == 0 {
+		return ""
+	}
+	return path[len(path)-1]
+}
+
+// decodeStatsBounds decodes chunk-level min/max bounds from footer statistics.
+// Returns nil for missing bounds.
+func decodeStatsBounds(typ format.Type, s *format.Statistics) (min, max interface{}) {
+	mb := s.MinValue
+	xb := s.MaxValue
+	if len(mb) == 0 {
+		mb = s.Min
+	}
+	if len(xb) == 0 {
+		xb = s.Max
+	}
+	if len(mb) == 0 || len(xb) == 0 {
+		return nil, nil
+	}
+	return decodePlainValue(typ, mb), decodePlainValue(typ, xb)
+}
+
+// decodePlainValue decodes a PLAIN-encoded statistics value to a Go value.
+func decodePlainValue(typ format.Type, b []byte) interface{} {
+	switch typ {
+	case format.Int64:
+		return int64(binary.LittleEndian.Uint64(b))
+	case format.Int32:
+		return int32(binary.LittleEndian.Uint32(b))
+	case format.Float:
+		return math.Float32frombits(binary.LittleEndian.Uint32(b))
+	case format.Double:
+		return math.Float64frombits(binary.LittleEndian.Uint64(b))
+	case format.Boolean:
+		return len(b) > 0 && b[0] != 0
+	case format.ByteArray, format.FixedLenByteArray:
+		return string(b)
+	default:
+		return string(b)
+	}
 }
 
 func (e *Engine) isValueInRange(right *Value, minVal, maxVal interface{}) bool {
