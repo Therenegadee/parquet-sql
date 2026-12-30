@@ -31,7 +31,6 @@ brews:
     repository:
       owner: Therenegadee
       name: homebrew-tap
-    url: https://github.com/Therenegadee/parquet-sql
     homepage: https://github.com/Therenegadee/parquet-sql
     description: "Execute SQL queries on Parquet files"
     install: |
