@@ -7,13 +7,22 @@ import (
 
 // Query represents a parsed SQL query
 type Query struct {
-	Columns  []string // Column names to select (* for all)
-	Where    *WhereClause
-	Limit    int64
-	Offset   int64
-	OrderBy  []OrderByClause
-	GroupBy  []string
+	Columns    []string // Column names to select (* for all)
+	Aggregates []AggregateSpec
+	Where      *WhereClause
+	Limit      int64
+	Offset     int64
+	OrderBy    []OrderByClause
+	GroupBy    []string
+	Distinct   bool
+}
+
+// AggregateSpec describes an aggregate function in the SELECT list.
+type AggregateSpec struct {
+	Function string // COUNT
+	Column   string // "*" or column name
 	Distinct bool
+	Alias    string
 }
 
 // WHERE Clause
@@ -87,6 +96,7 @@ func ParseQuery(sql string) (*Query, error) {
 	// Extract SELECT columns
 	selectPart := strings.TrimSpace(sql[7:fromIdx])
 	query.Columns = parseColumns(selectPart)
+	query.Aggregates = parseAggregates(selectPart)
 
 	// Find other query parts
 	remaining := sql[fromIdx+6:]
@@ -118,6 +128,57 @@ func parseColumns(s string) []string {
 	}
 
 	return columns
+}
+
+// parseAggregates extracts aggregate functions (COUNT) from the SELECT list.
+// It recognizes COUNT(*), COUNT(column) and COUNT(DISTINCT column), each with
+// an optional AS alias.
+func parseAggregates(s string) []AggregateSpec {
+	s = strings.TrimSpace(s)
+	if s == "" || s == "*" {
+		return nil
+	}
+
+	var aggs []AggregateSpec
+	for _, part := range strings.Split(s, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+
+		upper := strings.ToUpper(part)
+		// Alias: <expr> AS <name>
+		alias := ""
+		expr := part
+		if asIdx := strings.Index(upper, " AS "); asIdx != -1 {
+			expr = strings.TrimSpace(part[:asIdx])
+			alias = strings.TrimSpace(part[asIdx+4:])
+			upper = strings.ToUpper(expr)
+		}
+
+		// COUNT(...)
+		if strings.HasPrefix(upper, "COUNT(") && strings.HasSuffix(upper, ")") {
+			inner := strings.TrimSpace(expr[len("COUNT(") : len(expr)-1])
+			innerUpper := strings.ToUpper(inner)
+			distinct := false
+			column := inner
+			if strings.HasPrefix(innerUpper, "DISTINCT ") {
+				distinct = true
+				column = strings.TrimSpace(inner[len("DISTINCT "):])
+			}
+			if column == "" {
+				column = "*"
+			}
+			aggs = append(aggs, AggregateSpec{
+				Function: "COUNT",
+				Column:   column,
+				Distinct: distinct,
+				Alias:    alias,
+			})
+		}
+	}
+
+	return aggs
 }
 
 // parseWhere parses WHERE clause
@@ -369,13 +430,19 @@ func parseGroupBy(sql, upperSQL string) ([]string, string, string) {
 
 // parseOrderBy parses ORDER BY clause
 func parseOrderBy(sql, upperSQL string) ([]OrderByClause, string, string) {
-	orderIdx := strings.Index(upperSQL, " ORDER BY ")
+	trimmed := strings.TrimSpace(upperSQL)
+	orderIdx := -1
+	if strings.HasPrefix(trimmed, "ORDER BY ") {
+		orderIdx = len(upperSQL) - len(trimmed)
+	} else if idx := strings.Index(upperSQL, " ORDER BY "); idx != -1 {
+		orderIdx = idx
+	}
 	if orderIdx == -1 {
 		return nil, sql, upperSQL
 	}
 
-	remaining := sql[orderIdx+10:]
-	remainingUpper := upperSQL[orderIdx+10:]
+	remaining := sql[orderIdx+len("ORDER BY "):]
+	remainingUpper := upperSQL[orderIdx+len("ORDER BY "):]
 
 	endIdx := len(remaining)
 	if limitIdx := strings.Index(remainingUpper, " LIMIT "); limitIdx != -1 {
