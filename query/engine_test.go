@@ -67,20 +67,20 @@ func TestEngine_Execute_Basic(t *testing.T) {
 	t.Run("select all", func(t *testing.T) {
 		results, err := engine.Execute(ctx, "SELECT * FROM test.parquet")
 		require.NoError(t, err)
-		assert.Len(t, results, 3)
+		assert.Len(t, results.Rows, 3)
 	})
 
 	t.Run("select with limit", func(t *testing.T) {
 		results, err := engine.Execute(ctx, "SELECT * FROM test.parquet LIMIT 2")
 		require.NoError(t, err)
-		assert.Len(t, results, 2)
+		assert.Len(t, results.Rows, 2)
 	})
 
 	t.Run("select specific columns", func(t *testing.T) {
 		results, err := engine.Execute(ctx, "SELECT name FROM test.parquet")
 		require.NoError(t, err)
-		assert.Len(t, results, 3)
-		assert.Contains(t, results[0], "name")
+		assert.Len(t, results.Rows, 3)
+		assert.Contains(t, results.Rows[0], "name")
 	})
 }
 
@@ -105,25 +105,25 @@ func TestEngine_Execute_Where(t *testing.T) {
 	t.Run("where equals number", func(t *testing.T) {
 		results, err := engine.Execute(ctx, "SELECT * FROM test.parquet WHERE id = 2")
 		require.NoError(t, err)
-		assert.Len(t, results, 1)
+		assert.Len(t, results.Rows, 1)
 	})
 
 	t.Run("where greater than", func(t *testing.T) {
 		results, err := engine.Execute(ctx, "SELECT * FROM test.parquet WHERE id > 1")
 		require.NoError(t, err)
-		assert.Len(t, results, 2)
+		assert.Len(t, results.Rows, 2)
 	})
 
 	t.Run("where boolean true", func(t *testing.T) {
 		results, err := engine.Execute(ctx, "SELECT * FROM test.parquet WHERE active = TRUE")
 		require.NoError(t, err)
-		assert.Len(t, results, 2)
+		assert.Len(t, results.Rows, 2)
 	})
 
 	t.Run("where boolean false", func(t *testing.T) {
 		results, err := engine.Execute(ctx, "SELECT * FROM test.parquet WHERE active = FALSE")
 		require.NoError(t, err)
-		assert.Len(t, results, 1)
+		assert.Len(t, results.Rows, 1)
 	})
 }
 
@@ -148,15 +148,15 @@ func TestEngine_Execute_OrderBy(t *testing.T) {
 	t.Run("order by desc", func(t *testing.T) {
 		results, err := engine.Execute(ctx, "SELECT * FROM test.parquet ORDER BY score DESC")
 		require.NoError(t, err)
-		require.Len(t, results, 3)
-		assert.Equal(t, int64(92), results[0]["score"])
+		require.Len(t, results.Rows, 3)
+		assert.Equal(t, int64(92), results.Rows[0]["score"])
 	})
 
 	t.Run("order by asc", func(t *testing.T) {
 		results, err := engine.Execute(ctx, "SELECT * FROM test.parquet ORDER BY score ASC")
 		require.NoError(t, err)
-		require.Len(t, results, 3)
-		assert.Equal(t, int64(78), results[0]["score"])
+		require.Len(t, results.Rows, 3)
+		assert.Equal(t, int64(78), results.Rows[0]["score"])
 	})
 }
 
@@ -179,19 +179,19 @@ func TestEngine_Execute_OffsetLimit(t *testing.T) {
 	t.Run("limit only", func(t *testing.T) {
 		results, err := engine.Execute(ctx, "SELECT * FROM test.parquet LIMIT 3")
 		require.NoError(t, err)
-		assert.Len(t, results, 3)
+		assert.Len(t, results.Rows, 3)
 	})
 
 	t.Run("offset and limit", func(t *testing.T) {
 		results, err := engine.Execute(ctx, "SELECT * FROM test.parquet LIMIT 2 OFFSET 2")
 		require.NoError(t, err)
-		assert.Len(t, results, 2)
+		assert.Len(t, results.Rows, 2)
 	})
 
 	t.Run("offset exceeds count", func(t *testing.T) {
 		results, err := engine.Execute(ctx, "SELECT * FROM test.parquet LIMIT 2 OFFSET 10")
 		require.NoError(t, err)
-		assert.Len(t, results, 0)
+		assert.Len(t, results.Rows, 0)
 	})
 }
 
@@ -222,7 +222,7 @@ func TestEngine_MultipleFiles(t *testing.T) {
 
 	results, err := engine.Execute(ctx, "SELECT * FROM part1.parquet")
 	require.NoError(t, err)
-	assert.Len(t, results, 4)
+	assert.Len(t, results.Rows, 4)
 }
 
 // TestEngine_SchemaMismatch тестирует валидацию схем
@@ -243,7 +243,7 @@ func TestEngine_SchemaMismatch(t *testing.T) {
 
 	results, err := engine.Execute(ctx, "SELECT * FROM file1.parquet")
 	require.NoError(t, err)
-	assert.NotEmpty(t, results)
+	assert.NotEmpty(t, results.Rows)
 }
 
 // TestEngine_EmptyFile тестирует пустой файл
@@ -260,7 +260,7 @@ func TestEngine_EmptyFile(t *testing.T) {
 
 	results, err := engine.Execute(ctx, "SELECT * FROM empty.parquet")
 	require.NoError(t, err)
-	assert.Len(t, results, 0)
+	assert.Len(t, results.Rows, 0)
 }
 
 // TestEngine_NoFiles тестирует отсутствие файлов
@@ -346,59 +346,59 @@ func TestEngine_Execute_IsNull(t *testing.T) {
 	t.Run("IS NULL", func(t *testing.T) {
 		results, err := engine.Execute(ctx, "SELECT * FROM test_nulls.parquet WHERE age IS NULL")
 		require.NoError(t, err)
-		assert.Len(t, results, 2) // Bob и Diana
-		assert.Equal(t, int64(2), results[0]["id"])
-		assert.Equal(t, int64(4), results[1]["id"])
+		assert.Len(t, results.Rows, 2) // Bob и Diana
+		assert.Equal(t, int64(2), results.Rows[0]["id"])
+		assert.Equal(t, int64(4), results.Rows[1]["id"])
 	})
 
 	t.Run("IS NOT NULL", func(t *testing.T) {
 		results, err := engine.Execute(ctx, "SELECT * FROM test_nulls.parquet WHERE age IS NOT NULL")
 		require.NoError(t, err)
-		assert.Len(t, results, 2) // Alice и Charlie
-		assert.Equal(t, int64(1), results[0]["id"])
-		assert.Equal(t, int64(3), results[1]["id"])
+		assert.Len(t, results.Rows, 2) // Alice и Charlie
+		assert.Equal(t, int64(1), results.Rows[0]["id"])
+		assert.Equal(t, int64(3), results.Rows[1]["id"])
 	})
 
 	t.Run("City IS NULL", func(t *testing.T) {
 		results, err := engine.Execute(ctx, "SELECT * FROM test_nulls.parquet WHERE city IS NULL")
 		require.NoError(t, err)
-		assert.Len(t, results, 2) // Bob и Charlie
-		assert.Equal(t, int64(2), results[0]["id"])
-		assert.Equal(t, int64(3), results[1]["id"])
+		assert.Len(t, results.Rows, 2) // Bob и Charlie
+		assert.Equal(t, int64(2), results.Rows[0]["id"])
+		assert.Equal(t, int64(3), results.Rows[1]["id"])
 	})
 
 	t.Run("City IS NOT NULL", func(t *testing.T) {
 		results, err := engine.Execute(ctx, "SELECT * FROM test_nulls.parquet WHERE city IS NOT NULL")
 		require.NoError(t, err)
-		assert.Len(t, results, 2) // Alice и Diana
-		assert.Equal(t, int64(1), results[0]["id"])
-		assert.Equal(t, int64(4), results[1]["id"])
+		assert.Len(t, results.Rows, 2) // Alice и Diana
+		assert.Equal(t, int64(1), results.Rows[0]["id"])
+		assert.Equal(t, int64(4), results.Rows[1]["id"])
 	})
 
 	t.Run("Age IS NULL AND City IS NULL", func(t *testing.T) {
 		results, err := engine.Execute(ctx, "SELECT * FROM test_nulls.parquet WHERE age IS NULL AND city IS NULL")
 		require.NoError(t, err)
-		assert.Len(t, results, 1) // только Bob
-		assert.Equal(t, int64(2), results[0]["id"])
+		assert.Len(t, results.Rows, 1) // только Bob
+		assert.Equal(t, int64(2), results.Rows[0]["id"])
 	})
 
 	t.Run("Age IS NOT NULL AND City IS NOT NULL", func(t *testing.T) {
 		results, err := engine.Execute(ctx, "SELECT * FROM test_nulls.parquet WHERE age IS NOT NULL AND city IS NOT NULL")
 		require.NoError(t, err)
-		assert.Len(t, results, 1) // только Alice
-		assert.Equal(t, int64(1), results[0]["id"])
+		assert.Len(t, results.Rows, 1) // только Alice
+		assert.Equal(t, int64(1), results.Rows[0]["id"])
 	})
 
 	t.Run("Age IS NULL OR City IS NULL", func(t *testing.T) {
 		results, err := engine.Execute(ctx, "SELECT * FROM test_nulls.parquet WHERE age IS NULL OR city IS NULL")
 		require.NoError(t, err)
-		assert.Len(t, results, 3) // Bob, Charlie, Diana
+		assert.Len(t, results.Rows, 3) // Bob, Charlie, Diana
 	})
 
 	t.Run("contradictory condition", func(t *testing.T) {
 		results, err := engine.Execute(ctx, "SELECT * FROM test_nulls.parquet WHERE (age IS NULL AND city IS NULL) AND (age IS NOT NULL AND city IS NOT NULL)")
 		require.NoError(t, err)
-		assert.Len(t, results, 0) // противоречивое условие
+		assert.Len(t, results.Rows, 0) // противоречивое условие
 	})
 }
 

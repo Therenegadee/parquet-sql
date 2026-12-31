@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
@@ -65,12 +66,47 @@ func main() {
 
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetIndent("", "  ")
-	for _, row := range results {
-		if err := encoder.Encode(row); err != nil {
+	for _, row := range results.Rows {
+		if err := encoder.Encode(newOrderedObject(results.Columns, row)); err != nil {
 			fmt.Fprintf(os.Stderr, "Error: Failed to encode result: %v\n", err)
 			os.Exit(1)
 		}
 	}
+}
+
+// orderedObject is a JSON object that preserves the requested column order.
+// A plain map marshals with alphabetically sorted keys, so we implement
+// MarshalJSON to emit keys in the order the query selected them.
+type orderedObject struct {
+	columns []string
+	row     map[string]interface{}
+}
+
+func (o orderedObject) MarshalJSON() ([]byte, error) {
+	buf := bytes.Buffer{}
+	buf.WriteByte('{')
+	for i, col := range o.columns {
+		if i > 0 {
+			buf.WriteByte(',')
+		}
+		key, err := json.Marshal(col)
+		if err != nil {
+			return nil, err
+		}
+		buf.Write(key)
+		buf.WriteByte(':')
+		val, err := json.Marshal(o.row[col])
+		if err != nil {
+			return nil, err
+		}
+		buf.Write(val)
+	}
+	buf.WriteByte('}')
+	return buf.Bytes(), nil
+}
+
+func newOrderedObject(columns []string, row map[string]interface{}) orderedObject {
+	return orderedObject{columns: columns, row: row}
 }
 
 func createDataSource(queryStr string) (query.DataSource, error) {

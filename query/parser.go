@@ -23,6 +23,7 @@ type AggregateSpec struct {
 	Column   string // "*" or column name
 	Distinct bool
 	Alias    string
+	Raw      string // original expression as written (without AS alias)
 }
 
 // WHERE Clause
@@ -174,6 +175,7 @@ func parseAggregates(s string) []AggregateSpec {
 				Column:   column,
 				Distinct: distinct,
 				Alias:    alias,
+				Raw:      expr,
 			})
 		}
 	}
