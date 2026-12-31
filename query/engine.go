@@ -22,6 +22,14 @@ type Engine struct {
 	dataSource     DataSource
 }
 
+// Result is the outcome of a query: the columns in SELECT order plus the
+// resulting rows. Columns is what preserves the requested column order,
+// which a bare map cannot (Go sorts map keys when marshalling to JSON).
+type Result struct {
+	Columns []string
+	Rows    []map[string]interface{}
+}
+
 func NewEngine(dataSource DataSource) *Engine {
 	return &Engine{
 		schemaRegistry: NewSchemaRegistry(SchemaModeByName),
@@ -29,8 +37,9 @@ func NewEngine(dataSource DataSource) *Engine {
 	}
 }
 
-// Execute runs a query and returns the result set
-func (e *Engine) Execute(ctx context.Context, queryStr string) ([]map[string]interface{}, error) {
+// Execute runs a query and returns the result set.
+// The returned Result carries Columns in SELECT order.
+func (e *Engine) Execute(ctx context.Context, queryStr string) (*Result, error) {
 	query, err := ParseQuery(queryStr)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse query: %w", err)
@@ -57,6 +66,10 @@ func (e *Engine) Execute(ctx context.Context, queryStr string) ([]map[string]int
 	rowType := e.schemaRegistry.GetRowType()
 	fieldNames := e.schemaRegistry.GetFieldNames()
 
+	if err := validateQueryColumns(query, fieldNames); err != nil {
+		return nil, err
+	}
+
 	var allRows []map[string]interface{}
 
 	// For aggregate queries we cannot stop reading early: COUNT depends on
@@ -82,13 +95,20 @@ func (e *Engine) Execute(ctx context.Context, queryStr string) ([]map[string]int
 	// Aggregate path: apply GROUP BY + COUNT to the full row set, then
 	// ORDER BY / LIMIT / OFFSET on the resulting groups.
 	if len(query.Aggregates) > 0 {
-		return e.applyAggregates(allRows, query)
+		rows, err := e.applyAggregates(allRows, query)
+		if err != nil {
+			return nil, err
+		}
+		return &Result{
+			Columns: aggregateColumns(query),
+			Rows:    rows,
+		}, nil
 	}
 
 	// OFFSET
 	if query.Offset > 0 {
 		if int64(len(allRows)) <= query.Offset {
-			return []map[string]interface{}{}, nil
+			return &Result{Rows: []map[string]interface{}{}}, nil
 		}
 		allRows = allRows[query.Offset:]
 	}
@@ -108,11 +128,87 @@ func (e *Engine) Execute(ctx context.Context, queryStr string) ([]map[string]int
 		allRows = deduplicateRows(allRows)
 	}
 
+	columns := fieldNames
 	if len(query.Columns) > 0 && !(len(query.Columns) == 1 && query.Columns[0] == "*") {
 		allRows = projectColumns(allRows, query.Columns)
+		columns = query.Columns
 	}
 
-	return allRows, nil
+	return &Result{
+		Columns: columns,
+		Rows:    allRows,
+	}, nil
+}
+
+// validateQueryColumns enforces Postgres-compatible column rules:
+//   - Every non-aggregate column in a query that mixes aggregates with plain
+//     columns must appear in GROUP BY, otherwise it's a compile error.
+func validateQueryColumns(query *Query, fieldNames []string) error {
+	if len(query.Aggregates) == 0 {
+		return nil
+	}
+
+	// Aggregate columns are the ones recognized as COUNT(...) expressions.
+	// Group-by columns are allowed alongside aggregates; any other plain
+	// column is not.
+	groupBySet := make(map[string]bool, len(query.GroupBy))
+	for _, g := range query.GroupBy {
+		groupBySet[g] = true
+	}
+
+	for _, col := range query.Columns {
+		if col == "*" {
+			continue
+		}
+		if isAggregateColumn(col) {
+			continue
+		}
+		if !groupBySet[col] {
+			return fmt.Errorf(
+				"column %q must appear in the GROUP BY clause or be used in an aggregate function",
+				col)
+		}
+	}
+	return nil
+}
+
+// isAggregateColumn reports whether a SELECT item is an aggregate expression.
+func isAggregateColumn(col string) bool {
+	expr := stripAlias(col)
+	upper := strings.ToUpper(strings.TrimSpace(expr))
+	return strings.HasPrefix(upper, "COUNT(") && strings.HasSuffix(upper, ")")
+}
+
+// stripAlias removes a trailing "AS <name>" from a SELECT item if present.
+func stripAlias(col string) string {
+	s := strings.TrimSpace(col)
+	if idx := strings.Index(strings.ToUpper(s), " AS "); idx != -1 {
+		return strings.TrimSpace(s[:idx])
+	}
+	return s
+}
+
+// aggregateColumns returns the output columns for an aggregate query in the
+// order they appear in the SELECT list, honouring AS aliases.
+func aggregateColumns(query *Query) []string {
+	cols := make([]string, 0, len(query.Columns))
+	aggIdx := 0
+	for _, col := range query.Columns {
+		if col == "*" {
+			continue
+		}
+		if isAggregateColumn(col) {
+			if aggIdx < len(query.Aggregates) {
+				cols = append(cols, aggregateOutputName(query.Aggregates[aggIdx]))
+				aggIdx++
+			} else {
+				cols = append(cols, stripAlias(col))
+			}
+		} else {
+			cols = append(cols, col)
+		}
+	}
+	return cols
 }
 
 // applyAggregates computes aggregate functions (COUNT) over allRows.

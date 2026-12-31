@@ -200,7 +200,7 @@ func TestS3Source_BasicQuery(t *testing.T) {
 	// Test basic SELECT *
 	results, err := engine.Execute(ctx, fmt.Sprintf("SELECT * FROM s3://%s/%s LIMIT 10", testBucketName, fileKey))
 	require.NoError(t, err)
-	assert.Len(t, results, 3)
+	assert.Len(t, results.Rows, 3)
 }
 
 // TestS3Source_WhereClause tests WHERE clause filtering on S3
@@ -236,25 +236,25 @@ func TestS3Source_WhereClause(t *testing.T) {
 	// Test WHERE with equality
 	results, err := engine.Execute(ctx, fmt.Sprintf("SELECT * FROM s3://%s/%s WHERE id = 1", testBucketName, fileKey))
 	require.NoError(t, err)
-	assert.Len(t, results, 1)
-	assert.Equal(t, int64(1), results[0]["id"])
-	assert.Equal(t, "Alice", results[0]["name"])
+	assert.Len(t, results.Rows, 1)
+	assert.Equal(t, int64(1), results.Rows[0]["id"])
+	assert.Equal(t, "Alice", results.Rows[0]["name"])
 
 	// Test WHERE with greater than
 	results, err = engine.Execute(ctx, fmt.Sprintf("SELECT * FROM s3://%s/%s WHERE id > 1", testBucketName, fileKey))
 	require.NoError(t, err)
-	assert.Len(t, results, 2)
+	assert.Len(t, results.Rows, 2)
 
 	// Test WHERE with IS NULL
 	results, err = engine.Execute(ctx, fmt.Sprintf("SELECT * FROM s3://%s/%s WHERE age IS NULL", testBucketName, fileKey))
 	require.NoError(t, err)
-	assert.Len(t, results, 1)
-	assert.Equal(t, int64(3), results[0]["id"])
+	assert.Len(t, results.Rows, 1)
+	assert.Equal(t, int64(3), results.Rows[0]["id"])
 
 	// Test WHERE with IS NOT NULL
 	results, err = engine.Execute(ctx, fmt.Sprintf("SELECT * FROM s3://%s/%s WHERE age IS NOT NULL", testBucketName, fileKey))
 	require.NoError(t, err)
-	assert.Len(t, results, 2)
+	assert.Len(t, results.Rows, 2)
 }
 
 // TestS3Source_OrderBy tests ORDER BY clause on S3
@@ -289,18 +289,18 @@ func TestS3Source_OrderBy(t *testing.T) {
 	// Test ORDER BY ASC
 	results, err := engine.Execute(ctx, fmt.Sprintf("SELECT * FROM s3://%s/%s ORDER BY age ASC", testBucketName, fileKey))
 	require.NoError(t, err)
-	assert.Len(t, results, 3)
-	assert.Equal(t, int64(1), results[0]["id"]) // Alice (25)
-	assert.Equal(t, int64(2), results[1]["id"]) // Bob (30)
-	assert.Equal(t, int64(3), results[2]["id"]) // Charlie (35)
+	assert.Len(t, results.Rows, 3)
+	assert.Equal(t, int64(1), results.Rows[0]["id"]) // Alice (25)
+	assert.Equal(t, int64(2), results.Rows[1]["id"]) // Bob (30)
+	assert.Equal(t, int64(3), results.Rows[2]["id"]) // Charlie (35)
 
 	// Test ORDER BY DESC
 	results, err = engine.Execute(ctx, fmt.Sprintf("SELECT * FROM s3://%s/%s ORDER BY age DESC", testBucketName, fileKey))
 	require.NoError(t, err)
-	assert.Len(t, results, 3)
-	assert.Equal(t, int64(3), results[0]["id"]) // Charlie (35)
-	assert.Equal(t, int64(2), results[1]["id"]) // Bob (30)
-	assert.Equal(t, int64(1), results[2]["id"]) // Alice (25)
+	assert.Len(t, results.Rows, 3)
+	assert.Equal(t, int64(3), results.Rows[0]["id"]) // Charlie (35)
+	assert.Equal(t, int64(2), results.Rows[1]["id"]) // Bob (30)
+	assert.Equal(t, int64(1), results.Rows[2]["id"]) // Alice (25)
 }
 
 // TestS3Source_LimitOffset tests LIMIT and OFFSET clauses
@@ -337,14 +337,14 @@ func TestS3Source_LimitOffset(t *testing.T) {
 	// Test LIMIT
 	results, err := engine.Execute(ctx, fmt.Sprintf("SELECT * FROM s3://%s/%s LIMIT 5", testBucketName, fileKey))
 	require.NoError(t, err)
-	assert.Len(t, results, 5)
+	assert.Len(t, results.Rows, 5)
 
 	// Test OFFSET
 	results, err = engine.Execute(ctx, fmt.Sprintf("SELECT * FROM s3://%s/%s LIMIT 5 OFFSET 5", testBucketName, fileKey))
 	require.NoError(t, err)
-	assert.Len(t, results, 5)
-	assert.Equal(t, int64(6), results[0]["id"])
-	assert.Equal(t, int64(10), results[4]["id"])
+	assert.Len(t, results.Rows, 5)
+	assert.Equal(t, int64(6), results.Rows[0]["id"])
+	assert.Equal(t, int64(10), results.Rows[4]["id"])
 }
 
 // TestS3Source_MultipleFiles tests reading multiple parquet files from S3
@@ -380,7 +380,7 @@ func TestS3Source_MultipleFiles(t *testing.T) {
 	// Should read all records from both files
 	results, err := engine.Execute(ctx, fmt.Sprintf("SELECT * FROM s3://%s/test-multi/", testBucketName))
 	require.NoError(t, err)
-	assert.Len(t, results, 4)
+	assert.Len(t, results.Rows, 4)
 }
 
 // TestS3Source_ComplexWhere tests complex WHERE conditions on S3
@@ -418,18 +418,18 @@ func TestS3Source_ComplexWhere(t *testing.T) {
 	// Test AND condition
 	results, err := engine.Execute(ctx, fmt.Sprintf("SELECT * FROM s3://%s/%s WHERE id > 1 AND age > 30", testBucketName, fileKey))
 	require.NoError(t, err)
-	assert.Len(t, results, 1)
-	assert.Equal(t, int64(3), results[0]["id"])
+	assert.Len(t, results.Rows, 1)
+	assert.Equal(t, int64(3), results.Rows[0]["id"])
 
 	// Test OR condition
 	results, err = engine.Execute(ctx, fmt.Sprintf("SELECT * FROM s3://%s/%s WHERE id = 1 OR id = 3", testBucketName, fileKey))
 	require.NoError(t, err)
-	assert.Len(t, results, 2)
+	assert.Len(t, results.Rows, 2)
 
 	// Test IN condition
 	results, err = engine.Execute(ctx, fmt.Sprintf("SELECT * FROM s3://%s/%s WHERE id IN (1, 3)", testBucketName, fileKey))
 	require.NoError(t, err)
-	assert.Len(t, results, 2)
+	assert.Len(t, results.Rows, 2)
 }
 
 // TestS3Source_NoResults tests queries that return no results
@@ -458,10 +458,10 @@ func TestS3Source_NoResults(t *testing.T) {
 	// Query with contradictory conditions
 	results, err := engine.Execute(ctx, fmt.Sprintf("SELECT * FROM s3://%s/%s WHERE (age IS NULL AND age IS NOT NULL)", testBucketName, fileKey))
 	require.NoError(t, err)
-	assert.Len(t, results, 0)
+	assert.Len(t, results.Rows, 0)
 
 	// Query with non-matching condition
 	results, err = engine.Execute(ctx, fmt.Sprintf("SELECT * FROM s3://%s/%s WHERE id = 999", testBucketName, fileKey))
 	require.NoError(t, err)
-	assert.Len(t, results, 0)
+	assert.Len(t, results.Rows, 0)
 }
