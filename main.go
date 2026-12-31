@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -23,6 +24,8 @@ func main() {
 	versionShortFlag := flag.Bool("v", false, "Show version information (shorthand)")
 	queryFlag := flag.String("query", "", "SQL query to execute")
 	queryShortFlag := flag.String("q", "", "SQL query to execute (shorthand)")
+	outputFlag := flag.String("output", "json", "Output mode: json (default), table")
+	outputShortFlag := flag.String("o", "json", "Output mode: json (default), table")
 
 	flag.Usage = printHelp
 	flag.Parse()
@@ -64,10 +67,28 @@ func main() {
 		os.Exit(1)
 	}
 
-	encoder := json.NewEncoder(os.Stdout)
+	output := *outputFlag
+	if output == "json" && *outputShortFlag != "json" {
+		output = *outputShortFlag
+	}
+
+	switch output {
+	case "table":
+		printTable(os.Stdout, results.Columns, results.Rows)
+	case "json":
+		printJSON(os.Stdout, results.Columns, results.Rows)
+	default:
+		fmt.Fprintf(os.Stderr, "Error: Unknown output mode %q (expected \"json\" or \"table\")\n", output)
+		os.Exit(1)
+	}
+}
+
+// printJSON writes rows as one JSON object per line, preserving column order.
+func printJSON(w io.Writer, columns []string, rows []map[string]interface{}) {
+	encoder := json.NewEncoder(w)
 	encoder.SetIndent("", "  ")
-	for _, row := range results.Rows {
-		if err := encoder.Encode(newOrderedObject(results.Columns, row)); err != nil {
+	for _, row := range rows {
+		if err := encoder.Encode(newOrderedObject(columns, row)); err != nil {
 			fmt.Fprintf(os.Stderr, "Error: Failed to encode result: %v\n", err)
 			os.Exit(1)
 		}
@@ -195,6 +216,7 @@ OPTIONS:
   -h, --help                 Show this help message
   -v, --version              Show version information
   -q, --query <query>        SQL query to execute
+  -o, --output <mode>        Output mode: json (default) or table
 
 EXAMPLES:
   # Query with --query flag
@@ -202,6 +224,9 @@ EXAMPLES:
 
   # Query with shorthand flags
   parquet-sql -q "SELECT name, age FROM /data/users.parquet"
+
+  # Table output (like psql)
+  parquet-sql -q "SELECT name, age FROM /data/users.parquet" --output table
 
   # S3 query
   parquet-sql -q "SELECT * FROM s3://my-bucket/data/users.parquet LIMIT 5"
