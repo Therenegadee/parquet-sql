@@ -53,6 +53,7 @@ parquet-sql [OPTIONS]
 | `-h`, `--help` | Show help message |
 | `-v`, `--version` | Show version information |
 | `-q`, `--query <query>` | SQL query to execute |
+| `-o`, `--output <mode>` | Output mode: `json` (default) or `table` |
 
 ### Basic query
 
@@ -101,12 +102,28 @@ parquet-sql -q "SELECT * FROM s3://my-bucket/path/to/data.parquet LIMIT 10"
 
 ### Output format
 
-Results are output as JSON objects, one per line:
+By default results are output as JSON objects, one per line:
 
 ```json
 {"column1": "value1", "column2": 123}
 {"column1": "value2", "column2": 456}
 ```
+
+For an aligned text table (like the `psql` console output), pass `--output table`:
+
+```bash
+parquet-sql -q "SELECT id, name FROM data.parquet" --output table
+```
+
+```
+ id | name   
+----+--------
+ 1  | Alice  
+ 2  | Bob    
+ 3  | Charlie
+```
+
+NULL values render as empty cells in table mode; in JSON they appear as `null`.
 
 ## Supported data types
 
