@@ -403,13 +403,19 @@ func parseSingleValue(s string) *Value {
 
 // parseGroupBy parses GROUP BY clause
 func parseGroupBy(sql, upperSQL string) ([]string, string, string) {
-	groupIdx := strings.Index(upperSQL, " GROUP BY ")
+	trimmed := strings.TrimSpace(upperSQL)
+	groupIdx := -1
+	if strings.HasPrefix(trimmed, "GROUP BY ") {
+		groupIdx = len(upperSQL) - len(trimmed)
+	} else if idx := strings.Index(upperSQL, " GROUP BY "); idx != -1 {
+		groupIdx = idx
+	}
 	if groupIdx == -1 {
 		return nil, sql, upperSQL
 	}
 
-	remaining := sql[groupIdx+10:]
-	remainingUpper := upperSQL[groupIdx+10:]
+	remaining := sql[groupIdx+len("GROUP BY "):]
+	remainingUpper := upperSQL[groupIdx+len("GROUP BY "):]
 
 	endIdx := len(remaining)
 	keywords := []string{" ORDER BY ", " LIMIT "}
